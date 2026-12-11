@@ -269,7 +269,24 @@ function InstallCard({ dismissible, onDismiss }) {
           افتح الموقع من كروم على الأندرويد، وبعدين من القائمة (⋮) اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».
         </p>
       )}
+      <ApkLink block />
     </div>
+  );
+}
+
+/* The Android build lives on the app itself at /app.apk, so it can be downloaded from Chrome
+   directly instead of arriving as a chat attachment. */
+function ApkLink({ block }) {
+  return (
+    <a
+      className={block ? 'btn ghost block' : 'btn ghost'}
+      style={block ? { marginTop: 8, textAlign: 'center' } : { padding: '6px 12px' }}
+      href="/app.apk"
+      download="mina-physio-library.apk"
+      data-testid="apk-download"
+    >
+      حمّل التطبيق للأندرويد
+    </a>
   );
 }
 
@@ -973,6 +990,10 @@ function AccountView({ me, onLogout, onLogoutAll, toast, onRefresh }) {
         <div className="divider" />
         <div className="kv"><span className="k">التطبيق على الشاشة</span><span className="v" style={{ fontWeight: 400 }}>
           <InstallInline />
+        </span></div>
+        <div className="divider" />
+        <div className="kv"><span className="k">تطبيق الأندرويد</span><span className="v" style={{ fontWeight: 400 }}>
+          <ApkLink />
         </span></div>
         <div className="divider" />
         <button className="btn ghost block mb8" onClick={onLogout}><I.logout size={17} /> تسجيل الخروج من الجهاز ده</button>

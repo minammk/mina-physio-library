@@ -1,5 +1,6 @@
 'use strict';
 const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const { ensureSeed } = require('./seed');
 const { db } = require('./db');
@@ -28,6 +29,17 @@ app.use((req, res, next) => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+
+/* The Android build, served by the app itself: the member taps one link in Chrome instead of
+   fetching an APK out of a chat, and the file is never behind the member login. */
+const APK_PATH = path.join(__dirname, '..', 'assets', 'app', 'mina-physio-library.apk');
+app.get('/app.apk', (req, res) => {
+  if (!fs.existsSync(APK_PATH)) return res.status(404).json({ error: 'apk_missing' });
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="mina-physio-library.apk"');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.sendFile(APK_PATH);
+});
 
 app.use('/api/auth', require('./routes-auth').router);
 app.use('/api/admin', require('./routes-admin').router);
