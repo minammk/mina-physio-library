@@ -165,6 +165,21 @@ if (!columns('content').includes('sensitive')) db.exec('ALTER TABLE content ADD 
 db.exec('CREATE INDEX IF NOT EXISTS idx_content_year ON content(year_id)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_subjects_year ON subjects(year_id)');
 
+/* Mobile numbers are stored in one canonical form so a number can be used to sign in and
+   can't be claimed by two accounts. Older rows are normalised once here. */
+try {
+  const { normalizePhone } = require('./phone');
+  for (const row of db.prepare("SELECT id, phone FROM users WHERE phone IS NOT NULL AND phone <> ''").all()) {
+    const canon = normalizePhone(row.phone);
+    if (!canon || canon === row.phone) continue;
+    const taken = db.prepare('SELECT id FROM users WHERE phone = ? AND id <> ?').get(canon, row.id);
+    if (!taken) db.prepare('UPDATE users SET phone = ? WHERE id = ?').run(canon, row.id);
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL AND phone <> ''");
+} catch (e) {
+  console.error('[db] phone normalisation skipped:', e && e.message);
+}
+
 const now = () => new Date().toISOString();
 
 function getSetting(key, fallback = '') {

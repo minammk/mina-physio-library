@@ -146,7 +146,7 @@ function AuthScreen({ onDone }) {
       const device = await deviceInfo();
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const body = mode === 'login'
-        ? { email: form.email, password: form.password, device }
+        ? { identifier: form.email, password: form.password, device }
         : { name: form.name, email: form.email, password: form.password, phone: form.phone, device };
       const data = await api(path, { method: 'POST', body });
       saveToken(data.token);
@@ -173,12 +173,20 @@ function AuthScreen({ onDone }) {
               <input className="input" data-testid="reg-name" value={form.name} onChange={set('name')} placeholder="مثال: سارة عبد الرحمن" required />
             </Field>
           ) : null}
-          <Field label="البريد الإلكتروني">
-            <input className="input" data-testid="reg-email" type="email" dir="ltr" value={form.email} onChange={set('email')} placeholder="name@example.com" required />
-          </Field>
+          {mode === 'login' ? (
+            <Field label="البريد الإلكتروني أو رقم الموبايل">
+              <input className="input" data-testid="auth-identifier" type="text" dir="ltr" value={form.email}
+                onChange={set('email')} placeholder="name@example.com / 01xxxxxxxxx" required />
+            </Field>
+          ) : (
+            <Field label="البريد الإلكتروني">
+              <input className="input" data-testid="reg-email" type="email" dir="ltr" value={form.email}
+                onChange={set('email')} placeholder="name@example.com" required />
+            </Field>
+          )}
           {mode === 'register' ? (
-            <Field label="رقم الموبايل (اختياري)">
-              <input className="input" dir="ltr" value={form.phone} onChange={set('phone')} placeholder="01xxxxxxxxx" />
+            <Field label="رقم الموبايل (اختياري)" hint="لو ضفته، تقدر تدخل بالبريد أو بالرقم، وبيظهر على العلامة المائية للملفات">
+              <input className="input" data-testid="reg-phone" dir="ltr" value={form.phone} onChange={set('phone')} placeholder="01xxxxxxxxx" />
             </Field>
           ) : null}
           <Field label="كلمة المرور" hint={mode === 'register' ? '8 أحرف على الأقل' : undefined}>
@@ -786,8 +794,29 @@ function LibraryView({ me, refresh, toast }) {
   );
 }
 
+/* Mobile number editor, shared by the account screen and the admin member card.
+   Empty clears the number. The server owns validation and uniqueness. */
+function PhoneEditor({ value, onSave, testid }) {
+  const [v, setV] = useState(value || '');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setV(value || ''); }, [value]);
+  const dirty = (v || '').trim() !== (value || '');
+  return (
+    <div className="flex gap8 wrap" style={{ justifyContent: 'flex-end' }}>
+      <input className="input" dir="ltr" style={{ maxWidth: 170, padding: '6px 10px' }} value={v}
+        data-testid={testid ? `${testid}-input` : undefined}
+        onChange={(e) => setV(e.target.value)} placeholder="01xxxxxxxxx" inputMode="tel" />
+      <button className="btn ghost" style={{ padding: '6px 12px' }} disabled={busy || !dirty}
+        data-testid={testid ? `${testid}-save` : undefined}
+        onClick={async () => { setBusy(true); try { await onSave((v || '').trim()); } finally { setBusy(false); } }}>
+        حفظ
+      </button>
+    </div>
+  );
+}
+
 /* ============================== member: account ============================== */
-function AccountView({ me, onLogout, onLogoutAll, toast }) {
+function AccountView({ me, onLogout, onLogoutAll, toast, onRefresh }) {
   const s = me.session;
   const others = me.devices.filter((d) => !d.current);
   return (
@@ -824,6 +853,17 @@ function AccountView({ me, onLogout, onLogoutAll, toast }) {
         <div className="card-title mb8">الحساب</div>
         <div className="kv"><span className="k">الاسم</span><span className="v">{me.user.name}</span></div>
         <div className="kv"><span className="k">البريد</span><span className="v mono tiny">{me.user.email}</span></div>
+        <div className="kv"><span className="k">رقم الموبايل</span><span className="v" style={{ fontWeight: 400 }}>
+          <PhoneEditor testid="account-phone" value={me.user.phone}
+            onSave={async (phone) => {
+              try {
+                await api('/api/auth/me/phone', { method: 'PUT', body: { phone } });
+                if (onRefresh) await onRefresh();
+                toast(phone ? 'تم حفظ رقم الموبايل' : 'تم شيل رقم الموبايل');
+              } catch (e) { toast(e.message); }
+            }} />
+        </span></div>
+        <p className="hint">الرقم بيظهر على العلامة المائية للملفات، وتقدر تدخل بيه بدل البريد.</p>
         <div className="kv"><span className="k">حالة الاشتراك</span><span className="v"><Badge tone={PAY_STATUS[me.user.payment_status].cls}>{PAY_STATUS[me.user.payment_status].label}</Badge></span></div>
         <div className="divider" />
         <button className="btn ghost block mb8" onClick={onLogout}><I.logout size={17} /> تسجيل الخروج من الجهاز ده</button>
@@ -1004,6 +1044,13 @@ function AdminMembers({ toast }) {
               <option value="">كل السنوات</option>
               {years.map((y) => <option key={y.id} value={y.id}>{y.label}</option>)}
             </select>
+          </span></div>
+          <div className="kv"><span className="k">رقم الموبايل</span><span className="v" style={{ fontWeight: 400 }}>
+            <PhoneEditor testid={`member-phone-${m.id}`} value={m.phone}
+              onSave={async (phone) => {
+                try { await api(`/api/admin/members/${m.id}/phone`, { method: 'POST', body: { phone } }); await load(); toast(phone ? 'تم حفظ رقم الموبايل' : 'تم شيل الرقم'); }
+                catch (e) { toast(e.message); }
+              }} />
           </span></div>
           <div className="kv"><span className="k">الجهاز النشط</span><span className="v">{m.active_device || 'مفيش جلسة'}</span></div>
           {m.active_fingerprint ? <div className="kv"><span className="k">بصمة الجهاز</span><span className="v mono tiny">{String(m.active_fingerprint).slice(0, 20)}…</span></div> : null}
@@ -1541,7 +1588,7 @@ function Shell({ me, onRefresh, onLogout, onLogoutAll, toast }) {
             <SubscribeView me={me} onSubmitted={async () => { await onRefresh(); toast('تم رفع طلب الدفع، في انتظار مراجعة المشرف'); }} toast={toast} />
           </div>
         ) : null}
-        {!isAdmin && tab === 'account' ? <AccountView me={me} onLogout={onLogout} onLogoutAll={onLogoutAll} toast={toast} /> : null}
+        {!isAdmin && tab === 'account' ? <AccountView me={me} onLogout={onLogout} onLogoutAll={onLogoutAll} toast={toast} onRefresh={onRefresh} /> : null}
       </main>
       <nav className="nav">
         <div className="nav-inner">

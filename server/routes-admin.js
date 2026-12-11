@@ -6,6 +6,7 @@ const { db, now, audit, UPLOAD_DIR, getSetting, setSetting } = require('./db');
 const { requireAuth, requireAdmin, revokeAllSessions } = require('./auth');
 const { randomToken } = require('./security');
 const { upload } = require('./upload');
+const { normalizePhone, isValidPhone } = require('./phone');
 const { contentRow } = require('./routes-member');
 
 const router = express.Router();
@@ -219,6 +220,25 @@ router.post('/members/:id/status', (req, res) => {
   if (status === 'suspended') revoked = revokeAllSessions(id, 'suspended');
   audit(req.user.id, 'member_status', `user=${id} status=${status} revoked=${revoked}`);
   res.json({ ok: true, user_id: id, status, revoked_sessions: revoked });
+});
+
+/* The admin fills in or corrects a member's mobile: it is what the watermark prints and
+   what the member can sign in with, so the same rules apply as when the member edits it. */
+router.post('/members/:id/phone', (req, res) => {
+  const id = Number(req.params.id);
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!u) return res.status(404).json({ error: 'not_found' });
+  const raw = String((req.body || {}).phone == null ? '' : (req.body || {}).phone).trim();
+  let clean = null;
+  if (raw) {
+    clean = normalizePhone(raw);
+    if (!isValidPhone(clean)) return res.status(400).json({ error: 'invalid_phone', message: 'رقم الموبايل غير صحيح' });
+    const owner = db.prepare('SELECT id FROM users WHERE phone = ? AND id <> ?').get(clean, id);
+    if (owner) return res.status(409).json({ error: 'phone_taken', message: 'الرقم ده مسجل على حساب تاني' });
+  }
+  db.prepare('UPDATE users SET phone = ?, updated_at = ? WHERE id = ?').run(clean, now(), id);
+  audit(req.user.id, 'member_phone', `user=${id} phone=${clean || ''}`);
+  res.json({ ok: true, user_id: id, phone: clean });
 });
 
 router.post('/members/:id/year', (req, res) => {

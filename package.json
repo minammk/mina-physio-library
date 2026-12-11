@@ -8,8 +8,10 @@
     "start": "npm run build && node server/index.js",
     "serve": "node server/index.js",
     "seed:reset": "node scripts/reset-db.mjs",
-    "test:api": "bash tests/api-test.sh",
-    "test:e2e": "node scripts/e2e.mjs"
+    "test:api": "node scripts/api-test.mjs",
+    "test:e2e": "node scripts/e2e.mjs",
+    "test:auth": "node tests/auth-test.mjs",
+    "test:smoke": "bash tests/api-test.sh"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",

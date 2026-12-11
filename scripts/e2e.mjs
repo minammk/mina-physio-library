@@ -9,7 +9,12 @@ const OUT = path.join(process.cwd(), 'screenshots');
 const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@mina-physio.local';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@12345';
-const MEMBER = { name: 'نور مجدي', email: `e2e-${Date.now().toString().slice(-6)}@demo.local`, password: 'Nour@12345' };
+const MEMBER = {
+  name: 'نور مجدي',
+  email: `e2e-${Date.now().toString().slice(-6)}@demo.local`,
+  password: 'Nour@12345',
+  phone: `0109${String(Date.now()).slice(-7)}`, // added later from the account screen, never at registration
+};
 const shots = [];
 const notes = [];
 const errors = [];
@@ -30,6 +35,15 @@ async function shotFull(page, name) {
 async function typeInto(page, sel, value) {
   await page.waitForSelector(sel, { visible: true });
   await page.click(sel);
+  await page.type(sel, value, { delay: 5 });
+}
+async function replaceInto(page, sel, value) {
+  await page.waitForSelector(sel, { visible: true });
+  await page.click(sel);
+  await page.keyboard.down('Control');
+  await page.keyboard.press('KeyA');
+  await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');
   await page.type(sel, value, { delay: 5 });
 }
 async function jsClick(page, sel) {
@@ -73,8 +87,8 @@ async function ensureLoggedIn(p, email, password) {
   if (await p.$('[data-testid=nav-library]')) return;
   const kickedBtn = await p.$('[data-testid=kicked-card] button');
   if (kickedBtn) { await kickedBtn.click(); await p.waitForSelector('[data-testid=tab-login]'); }
-  if (await p.$('[data-testid=reg-email]')) {
-    await typeInto(p, '[data-testid=reg-email]', email);
+  if (await p.$('[data-testid=auth-identifier]')) {
+    await typeInto(p, '[data-testid=auth-identifier]', email);
     await typeInto(p, '[data-testid=reg-password]', password);
     await p.click('[data-testid=auth-submit]');
   }
@@ -148,8 +162,8 @@ try {
   await a.setViewport({ width: 1180, height: 900, deviceScaleFactor: 2 });
   a.on('pageerror', (e) => errors.push(`admin: ${e.message}`));
   await a.goto(BASE, { waitUntil: 'networkidle2' });
-  await a.waitForSelector('[data-testid=reg-email]');
-  await typeInto(a, '[data-testid=reg-email]', ADMIN_EMAIL);
+  await a.waitForSelector('[data-testid=auth-identifier]');
+  await typeInto(a, '[data-testid=auth-identifier]', ADMIN_EMAIL);
   await typeInto(a, '[data-testid=reg-password]', ADMIN_PASSWORD);
   await jsClick(a, '[data-testid=auth-submit]');
   await a.waitForSelector('[data-testid=nav-payments]', { timeout: 15000 });
@@ -386,6 +400,18 @@ try {
   await wait(700);
   await shotFull(m, '39-account-device');
 
+  /* ================= MOBILE NUMBER ON THE ACCOUNT ================= */
+  console.log('\n== mobile on the account ==');
+  await typeInto(m, '[data-testid=account-phone-input]', MEMBER.phone);
+  await jsClick(m, '[data-testid=account-phone-save]');
+  await wait(1200);
+  const phoneSaved = await bodyHas(m, 'تم حفظ رقم الموبايل');
+  notes.push(`member saved a mobile on the account screen: ${phoneSaved}`);
+  const phoneInField = await m.$eval('[data-testid=account-phone-input]', (el) => el.value);
+  notes.push(`account screen shows the saved mobile: ${phoneInField === MEMBER.phone} (${phoneInField})`);
+  await wait(2600); // let the toast clear so the saved row is not hidden behind it
+  await shotFull(m, '39b-account-phone');
+
   /* ================= TWO DEVICES ================= */
   console.log('\n== two-device test ==');
   const phone2 = await browser.createBrowserContext();
@@ -394,8 +420,8 @@ try {
   await p2.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   p2.on('pageerror', (e) => errors.push(`deviceB: ${e.message}`));
   await p2.goto(BASE, { waitUntil: 'networkidle2' });
-  await p2.waitForSelector('[data-testid=reg-email]');
-  await typeInto(p2, '[data-testid=reg-email]', MEMBER.email);
+  await p2.waitForSelector('[data-testid=auth-identifier]');
+  await typeInto(p2, '[data-testid=auth-identifier]', MEMBER.phone);
   await typeInto(p2, '[data-testid=reg-password]', MEMBER.password);
   await jsClick(p2, '[data-testid=auth-submit]');
   await p2.waitForSelector('[data-testid=nav-library]', { timeout: 15000 });
@@ -407,6 +433,7 @@ try {
 
   const kickStart = Date.now();
   await m.waitForSelector('[data-testid=kicked-card]', { timeout: 25000 });
+  notes.push(`device B signed in with the mobile number, not the email: ${MEMBER.phone}`);
   notes.push(`device A showed the kicked screen by itself ${((Date.now() - kickStart) / 1000).toFixed(1)}s after device B signed in (no reload, no click)`);
   await wait(500);
   await shot(m, '42-device-a-kicked');
@@ -422,6 +449,27 @@ try {
     return { name: j.name, display: j.display, icons: j.icons.length, sw: regs.length };
   });
   notes.push(`manifest: ${manifest.name} / display=${manifest.display} / icons=${manifest.icons} / sw-registrations=${manifest.sw}`);
+
+  /* ================= ADMIN SETS A MEMBER'S MOBILE ================= */
+  const memberId = await a.evaluate(async (email) => {
+    const token = localStorage.getItem('pt_token');
+    const r = await fetch('/api/admin/members', { headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json();
+    const found = (j.items || []).find((x) => x.email === email);
+    return found ? found.id : null;
+  }, MEMBER.email);
+  if (memberId) {
+    await a.click('[data-testid=nav-members]');
+    await wait(1200);
+    await replaceInto(a, `[data-testid=member-phone-${memberId}-input]`, '01555500011');
+    await jsClick(a, `[data-testid=member-phone-${memberId}-save]`);
+    await wait(1200);
+    notes.push(`admin saved a mobile from the member card: ${await bodyHas(a, 'تم حفظ رقم الموبايل')}`);
+    await wait(2600);
+    await shotFull(a, '44-admin-member-phone');
+  } else {
+    notes.push('admin member card: could not find the member id');
+  }
 
   const direct = await p2.evaluate(async () => {
     const token = localStorage.getItem('pt_token');

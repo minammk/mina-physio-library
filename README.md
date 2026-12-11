@@ -45,9 +45,10 @@ Override with `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`, `SESSION_SECRET`, `
 ```bash
 npm run serve        # run the server without rebuilding the front end
 npm run seed:reset   # wipe data/ and re-seed
-npm run test:api     # 36 API assertions (needs the server running)
+npm run test:api     # 83 API assertions (needs the server running)
+npm run test:auth    # 35 checks for sign-in by email or mobile (needs the server running)
 npm run test:e2e     # headless Chrome walkthrough -> screenshots/
-bash tests/api-test.sh   # small curl proof of the 403 gate
+npm run test:smoke   # small curl proof of the 403 gate
 ```
 
 Docker: `docker compose up --build` (data in the `app-data` volume).
@@ -67,6 +68,16 @@ Docker: `docker compose up --build` (data in the `app-data` volume).
   anything and shows "اتقفلت الجلسة". File requests and API calls from that device are already refused.
 - `حسابي` shows the active device (label, fingerprint, session start, last activity) and every other session
   with why it was closed.
+
+### 1ب. الدخول بالبريد أو بالموبايل
+- حقل واحد في شاشة الدخول بياخد البريد أو رقم الموبايل. الرقم بيتوحّد على شكل واحد
+  (`+20 100 123 4567` و `0020…` و `0100-123-4567` والأرقام العربية كلها بتبقى `01001234567`)،
+  فالعضو يقدر يكتبه بأي طريقة.
+- الموبايل اختياري وقت التسجيل. عضو من غير رقم بيدخل بالبريد بس.
+- الرقم ما ينفعش يكون على حسابين: التسجيل أو التعديل بيرجع `409 phone_taken` برسالة واضحة.
+- العضو بيضيف أو يغيّر أو يشيل رقمه من «حسابي»، والمشرف من كارت العضو في لوحة «الأعضاء».
+  الرقم المحفوظ هو اللي بيظهر على العلامة المائية.
+- كلمة المرور وقاعدة الجهاز الواحد زي ما هي: الدخول بالرقم بيعمل جلسة جديدة ويقفل القديمة من السيرفر.
 
 ### 2. المكتبة مقسّمة بالسنوات + قسم امتحانات
 - السنوات بيانات في قاعدة البيانات (سنة أولى..خامسة، لكل سنة موادها)، والمشرف يضيف سنة تحضيرية أو يعدّل الأسماء من تبويب «السنوات». سنة فيها محتوى أو أعضاء مينفعش تتحذف.
@@ -118,7 +129,8 @@ server/
   db.js             SQLite schema (users, sessions, content, payments, payment_methods, settings, audit)
   security.js       scrypt hashing, HMAC token sign/verify
   auth.js           session resolution, revocation helpers, device fingerprint capture
-  routes-auth.js    register / login / logout / me
+  routes-auth.js    register / login (email or mobile) / logout / me / me/phone
+  phone.js          one canonical form for mobile numbers, used by sign-in and the watermark
   routes-member.js  library, file streaming with access check, payment submission
   routes-admin.js   payments, members, content, devices, payment methods, settings, audit
   seed.js           admin from env, demo members, sample library
@@ -128,8 +140,10 @@ web/
   manifest.webmanifest, sw.js, icons
 scripts/
   e2e.mjs           headless-Chrome walkthrough that produces screenshots/
-  api-test.mjs      36 API assertions
+  api-test.mjs      83 API assertions
+  watermark-proof.cjs  renders the watermark cases as images
 tests/api-test.sh   curl proof of the 403 gate
+tests/auth-test.mjs 35 checks for sign-in by email or mobile
 seed-assets/        sample PDF, image, video, audio
 ```
 

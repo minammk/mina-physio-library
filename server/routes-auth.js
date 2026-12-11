@@ -3,6 +3,7 @@ const express = require('express');
 const { db, now, audit, getSetting } = require('./db');
 const { hashPassword, verifyPassword, randomToken } = require('./security');
 const { createSession, deviceFromRequest, revokeOtherSessions, revokeAllSessions, requireAuth } = require('./auth');
+const { normalizePhone, isValidPhone } = require('./phone');
 
 const router = express.Router();
 
@@ -43,10 +44,23 @@ router.post('/register', (req, res) => {
   const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
   if (exists) return res.status(409).json({ error: 'email_taken', message: 'هذا البريد مسجل بالفعل' });
 
+  // the mobile is optional, but if it is given it must be usable and belong to nobody else
+  const rawPhone = String(phone || '').trim();
+  let cleanPhone = null;
+  if (rawPhone) {
+    cleanPhone = normalizePhone(rawPhone);
+    if (!isValidPhone(cleanPhone)) {
+      return res.status(400).json({ error: 'invalid_phone', message: 'رقم الموبايل غير صحيح' });
+    }
+    if (db.prepare('SELECT id FROM users WHERE phone = ?').get(cleanPhone)) {
+      return res.status(409).json({ error: 'phone_taken', message: 'الرقم ده مسجل على حساب تاني، استخدم رقم مختلف أو كلم المشرف' });
+    }
+  }
+
   const t = now();
   const info = db.prepare(`INSERT INTO users(name,email,phone,password_hash,role,status,payment_status,created_at,updated_at)
                            VALUES(?,?,?,?,'member','active','unpaid',?,?)`)
-    .run(cleanName, cleanEmail, String(phone || '').trim() || null, hashPassword(String(password)), t, t);
+    .run(cleanName, cleanEmail, cleanPhone, hashPassword(String(password)), t, t);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
   audit(user.id, 'register', cleanEmail);
 
@@ -56,15 +70,22 @@ router.post('/register', (req, res) => {
 });
 
 router.post('/login', (req, res) => {
-  const email = String((req.body || {}).email || '').trim().toLowerCase();
-  const password = String((req.body || {}).password || '');
-  const key = `${email}|${req.ip}`;
+  const body = req.body || {};
+  // one field takes either: an email, or a mobile number in any of the usual shapes
+  const identifier = String(body.identifier != null ? body.identifier : (body.email || '')).trim();
+  const password = String(body.password || '');
+  const key = `${identifier.toLowerCase()}|${req.ip}`;
   if (throttled(key)) return res.status(429).json({ error: 'too_many_attempts', message: 'محاولات كثيرة، جرب بعد شوية' });
 
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const user = identifier.includes('@')
+    ? db.prepare('SELECT * FROM users WHERE email = ?').get(identifier.toLowerCase())
+    : (() => {
+      const phone = normalizePhone(identifier);
+      return phone ? db.prepare('SELECT * FROM users WHERE phone = ?').get(phone) : null;
+    })();
   if (!user || !verifyPassword(password, user.password_hash)) {
     noteFailure(key);
-    return res.status(401).json({ error: 'bad_credentials', message: 'البريد أو كلمة المرور غير صحيحة' });
+    return res.status(401).json({ error: 'bad_credentials', message: 'البريد أو الموبايل أو كلمة المرور غير صحيحة' });
   }
   if (user.status !== 'active') return res.status(403).json({ error: 'account_suspended', message: 'الحساب موقوف، كلم المشرف' });
 
@@ -89,6 +110,23 @@ router.post('/logout-all', requireAuth, (req, res) => {
   const n = revokeAllSessions(req.user.id, 'logout_all');
   audit(req.user.id, 'logout_all', `revoked=${n}`);
   res.json({ ok: true, revoked: n });
+});
+
+/* The member sets, changes or clears their own mobile. The mobile is optional, and it is
+   what the watermark prints and what they can sign in with, so it must stay unique. */
+router.put('/me/phone', requireAuth, (req, res) => {
+  const raw = String((req.body || {}).phone == null ? '' : (req.body || {}).phone).trim();
+  let clean = null;
+  if (raw) {
+    clean = normalizePhone(raw);
+    if (!isValidPhone(clean)) return res.status(400).json({ error: 'invalid_phone', message: 'رقم الموبايل غير صحيح' });
+    const owner = db.prepare('SELECT id FROM users WHERE phone = ? AND id <> ?').get(clean, req.user.id);
+    if (owner) return res.status(409).json({ error: 'phone_taken', message: 'الرقم ده مسجل على حساب تاني' });
+  }
+  db.prepare('UPDATE users SET phone = ?, updated_at = ? WHERE id = ?').run(clean, now(), req.user.id);
+  audit(req.user.id, clean ? 'phone_updated' : 'phone_cleared', clean || '');
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ ok: true, user: publicUser(fresh) });
 });
 
 router.get('/me', requireAuth, (req, res) => {
