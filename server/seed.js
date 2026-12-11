@@ -100,7 +100,7 @@ function ensureSeed() {
   const years = ensureYears();
 
   const demos = [
-    { name: 'سارة عبد الرحمن', email: 'sara@demo.local', pass: 'Sara@12345', payment: 'approved', year: 'year3' },
+    { name: 'سارة عبد الرحمن', email: 'sara@demo.local', pass: 'Sara@12345', phone: '01001234567', payment: 'approved', year: 'year3' },
     { name: 'أحمد فتحي', email: 'ahmed@demo.local', pass: 'Ahmed@12345', payment: 'pending', year: 'year1' },
     { name: 'منة الله حسن', email: 'mona@demo.local', pass: 'Mona@12345', payment: 'unpaid', year: 'year1' },
     { name: 'يوسف كامل', email: 'youssef@demo.local', pass: 'Youssef@12345', payment: 'approved', status: 'suspended', year: 'year5' },
@@ -108,9 +108,9 @@ function ensureSeed() {
   for (const d of demos) {
     const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(d.email);
     if (exists) continue;
-    db.prepare(`INSERT INTO users(name,email,password_hash,role,status,payment_status,year_id,created_at,updated_at)
-                VALUES(?,?,?,'member',?,?,?,?,?)`)
-      .run(d.name, d.email, hashPassword(d.pass), d.status || 'active', d.payment, years[d.year] || null, t, t);
+    db.prepare(`INSERT INTO users(name,email,phone,password_hash,role,status,payment_status,year_id,created_at,updated_at)
+                VALUES(?,?,?,?,'member',?,?,?,?,?)`)
+      .run(d.name, d.email, d.phone || null, hashPassword(d.pass), d.status || 'active', d.payment, years[d.year] || null, t, t);
   }
   const ahmed = db.prepare('SELECT * FROM users WHERE email = ?').get('ahmed@demo.local');
   if (ahmed && !db.prepare('SELECT id FROM payments WHERE user_id = ?').get(ahmed.id)) {

@@ -265,7 +265,7 @@ function PagesViewer({ item, onClose }) {
             <div className="card-title">{item.title}</div>
             <div className="muted tiny">صفحة {idx} من {total}{item.year ? ` · ${item.year.label}` : ''}</div>
           </div>
-          <button className="icon-btn" style={{ background: '#eef1f1', border: 'none', color: '#41514f' }} onClick={onClose} aria-label="إغلاق"><I.x size={18} /></button>
+          <button className="icon-btn close-btn" onClick={onClose} aria-label="إغلاق"><I.x size={18} /></button>
         </div>
         {err ? <Alert tone="error">{err}</Alert> : null}
         <div
@@ -324,7 +324,7 @@ function MediaModal({ item, onClose }) {
             <div className="card-title">{item.title}</div>
             <div className="muted tiny">{KIND_LABEL[item.kind]}{item.size_bytes ? ` · ${bytes(item.size_bytes)}` : ''}</div>
           </div>
-          <button className="icon-btn" style={{ background: '#eef1f1', border: 'none', color: '#41514f' }} onClick={onClose} aria-label="إغلاق"><I.x size={18} /></button>
+          <button className="icon-btn close-btn" onClick={onClose} aria-label="إغلاق"><I.x size={18} /></button>
         </div>
         {err ? <Alert tone="error">{err}</Alert> : null}
         {!src && !err ? <div className="center muted">جار تحميل الملف…</div> : null}
@@ -809,11 +809,13 @@ function AccountView({ me, onLogout, onLogoutAll, toast }) {
         {others.length === 0 ? <p className="muted">مفيش جلسات تانية.</p> : others.map((d) => (
           <div className="list-row" key={d.id}>
             <div className="list-main">
-              <div className="list-name">{d.device_label}</div>
+              <div className="list-head">
+                <span className="list-name">{d.device_label}</span>
+                <Badge tone={d.revoked_at ? 'red' : 'green'}>{d.revoked_at ? (REVOKE_REASON[d.revoked_reason] || 'مقفولة') : 'نشطة'}</Badge>
+              </div>
               <div className="list-sub mono tiny">{String(d.device_fingerprint || '').slice(0, 20)}…</div>
               <div className="list-sub">{fmtDate(d.created_at)}</div>
             </div>
-            <Badge tone={d.revoked_at ? 'red' : 'green'}>{d.revoked_at ? (REVOKE_REASON[d.revoked_reason] || 'مقفولة') : 'نشطة'}</Badge>
           </div>
         ))}
       </div>
@@ -941,7 +943,7 @@ function AdminPayments({ toast, onChanged }) {
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div className="card-title">إثبات التحويل · {proof.name}</div>
-              <button className="icon-btn" style={{ background: '#eef1f1', border: 'none', color: '#41514f' }} onClick={() => { URL.revokeObjectURL(proof.url); setProof(null); }}><I.x size={18} /></button>
+              <button className="icon-btn close-btn" onClick={() => { URL.revokeObjectURL(proof.url); setProof(null); }}><I.x size={18} /></button>
             </div>
             {proof.type.startsWith('image/')
               ? <img src={proof.url} alt="proof" />
@@ -1561,8 +1563,8 @@ const THEMES = ['editorial', 'soft', 'dark'];
 const queryTheme = (() => {
   try {
     const t = new URLSearchParams(window.location.search).get('theme');
-    return THEMES.includes(t) ? t : 'soft';
-  } catch { return 'soft'; }
+    return THEMES.includes(t) ? t : 'dark';
+  } catch { return 'dark'; }
 })();
 
 function App() {
