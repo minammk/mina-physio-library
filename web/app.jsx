@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+/* pdf.js is loaded on demand (only when a member opens a PDF) so the app bundle stays small. */
+const PDFJS_URL = '/pdf.min' + String.fromCharCode(46) + 'mjs';
+const PDFJS_WORKER = '/pdf.worker.min.mjs';
+async function loadPdfjs() {
+  if (window.__pdfjs) return window.__pdfjs;
+  const lib = await import(PDFJS_URL);
+  lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  window.__pdfjs = lib;
+  return lib;
+}
 
 /* ============================== api client ============================== */
 const TOKEN_KEY = 'pt_token';
@@ -269,24 +279,7 @@ function InstallCard({ dismissible, onDismiss }) {
           افتح الموقع من كروم على الأندرويد، وبعدين من القائمة (⋮) اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».
         </p>
       )}
-      <ApkLink block />
     </div>
-  );
-}
-
-/* The Android build lives on the app itself at /app.apk, so it can be downloaded from Chrome
-   directly instead of arriving as a chat attachment. */
-function ApkLink({ block }) {
-  return (
-    <a
-      className={block ? 'btn ghost block' : 'btn ghost'}
-      style={block ? { marginTop: 8, textAlign: 'center' } : { padding: '6px 12px' }}
-      href="/app.apk"
-      download="mina-physio-library.apk"
-      data-testid="apk-download"
-    >
-      حمّل التطبيق للأندرويد
-    </a>
   );
 }
 
@@ -400,11 +393,156 @@ function PagesViewer({ item, onClose }) {
   );
 }
 
+
+/* ---------- screen wake lock: keep the phone awake while a recording plays ---------- */
+function useWakeLock(active) {
+  useEffect(() => {
+    const nav = typeof navigator !== 'undefined' ? navigator : {};
+    if (!active || !nav.wakeLock || !nav.wakeLock.request) return undefined;
+    let lock = null; let cancelled = false;
+    const grab = () => nav.wakeLock.request('screen')
+      .then((l) => { if (cancelled) { try { l.release(); } catch (e) { /* ignore */ } return; } lock = l; })
+      .catch(() => { /* not supported / denied */ });
+    grab();
+    const onVis = () => { if (document.visibilityState === 'visible' && !lock) grab(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      if (lock) { try { lock.release(); } catch (e) { /* ignore */ } }
+    };
+  }, [active]);
+}
+
+/* ---------- images: full-screen pinch zoom + pan (a plain <img> feels cramped on a phone) ---------- */
+function ZoomableImage({ src, alt }) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const g = useRef({ mode: null, x: 0, y: 0, dist: 0, zoom: 1, pan: { x: 0, y: 0 } });
+  const onTouchStart = (e) => {
+    if (e.touches.length === 2) {
+      const [a, b] = e.touches;
+      g.current = { mode: 'pinch', dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom, pan };
+    } else if (e.touches.length === 1) {
+      g.current = { mode: 'pan', x: e.touches[0].clientX, y: e.touches[0].clientY, pan, zoom };
+    }
+  };
+  const onTouchMove = (e) => {
+    const st = g.current;
+    if (st.mode === 'pinch' && e.touches.length === 2) {
+      const [a, b] = e.touches;
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      setZoom(Math.min(4, Math.max(1, (st.zoom * d) / (st.dist || d))));
+    } else if (st.mode === 'pan' && e.touches.length === 1 && st.zoom > 1) {
+      setPan({ x: st.pan.x + (e.touches[0].clientX - st.x), y: st.pan.y + (e.touches[0].clientY - st.y) });
+    }
+  };
+  return (
+    <div className="zoom-wrap" data-testid="zoom-wrap"
+      onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={() => { g.current.mode = null; }}
+      onDoubleClick={() => { setZoom((z) => (z > 1 ? 1 : 2)); setPan({ x: 0, y: 0 }); }}>
+      <img src={src} alt={alt} draggable="false" data-testid="zoom-image"
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, cursor: zoom > 1 ? 'grab' : 'zoom-in' }} />
+      <span className="zoom-hint">بإصبعين تكبّر</span>
+    </div>
+  );
+}
+
+/* ---------- PDFs: Android WebView has no PDF engine, so the file is rendered here ---------- */
+function PdfViewer({ item, onClose }) {
+  const [pdf, setPdf] = useState(null);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(true);
+  const canvasRef = useRef(null);
+  const boxRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(item.file_url, { headers: { Authorization: `Bearer ${getToken()}` } });
+        if (!res.ok) throw new Error(res.status === 403 ? 'المحتوى مقفول' : 'تعذر فتح الملف');
+        const data = await res.arrayBuffer();
+        const lib = await loadPdfjs();
+        const doc = await lib.getDocument({ data, isEvalSupported: false, disableFontFace: true }).promise;
+        if (!alive) return;
+        setPdf(doc); setTotal(doc.numPages); setBusy(false);
+      } catch (e) {
+        if (alive) { setErr('تعذر فتح الملف ده. جرب تاني.'); setBusy(false); }
+      }
+    })();
+    return () => { alive = false; };
+  }, [item]);
+
+  useEffect(() => {
+    if (!pdf || !canvasRef.current) return undefined;
+    let cancelled = false;
+    setBusy(true);
+    (async () => {
+      try {
+        const p = await pdf.getPage(page);
+        if (cancelled) return;
+        const dpr = Math.min(3, window.devicePixelRatio || 1);
+        const boxW = Math.max(240, (boxRef.current ? boxRef.current.clientWidth : 340) - 20);
+        const base = p.getViewport({ scale: 1 });
+        const scale = (boxW / base.width) * zoom * dpr;
+        const vp = p.getViewport({ scale });
+        const canvas = canvasRef.current;
+        canvas.width = Math.round(vp.width);
+        canvas.height = Math.round(vp.height);
+        canvas.style.width = `${Math.round(vp.width / dpr)}px`;
+        canvas.style.height = Math.round(vp.height / dpr);
+        await p.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+        if (!cancelled) setBusy(false);
+      } catch (e) {
+        if (!cancelled) { setErr('تعذر عرض الصفحة'); setBusy(false); }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [pdf, page, zoom]);
+
+  const go = (d) => setPage((n) => Math.min(total || 1, Math.max(1, n + d)));
+
+  return (
+    <div className="modal" data-testid="media-modal" onClick={onClose} onContextMenu={(e) => e.preventDefault()}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxHeight: '92vh' }}>
+        <div className="modal-head">
+          <div>
+            <div className="card-title">{item.title}</div>
+            <div className="muted tiny" data-testid="pdf-counter">{total ? `صفحة ${page} من ${total}` : 'بنجهّز الملف…'}</div>
+          </div>
+          <button className="icon-btn close-btn" onClick={onClose} aria-label="إغلاق"><I.x size={18} /></button>
+        </div>
+        {err ? <Alert tone="error">{err}</Alert> : null}
+        <div className="pdf-viewer" ref={boxRef}>
+          <canvas ref={canvasRef} data-testid="pdf-canvas" />
+          {busy && !err ? <div className="pdf-loading muted">جار تحميل الصفحة…</div> : null}
+        </div>
+        <div className="flex" style={{ justifyContent: 'space-between', marginTop: 10 }}>
+          <button className="btn ghost sm" onClick={() => go(-1)} disabled={page <= 1}>السابق</button>
+          <div className="flex">
+            <button className="icon-btn" onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))} aria-label="تصغير">−</button>
+            <span className="muted tiny mono" dir="ltr">{Math.round(zoom * 100)}%</span>
+            <button className="icon-btn" onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))} aria-label="تكبير">+</button>
+          </div>
+          <button className="btn ghost sm" onClick={() => go(1)} disabled={!total || page >= total}>التالي</button>
+        </div>
+        <div className="sheet-note">الملف بيتعرض جوه التطبيق من غير ما يفتح متصفح. كبّر بـ + وتحرّك بإصبعك.</div>
+      </div>
+    </div>
+  );
+}
+
 function MediaModal({ item, onClose }) {
   if (item.kind === 'pages') return <PagesViewer item={item} onClose={onClose} />;
+  if (item.kind === 'pdf') return <PdfViewer item={item} onClose={onClose} />;
   const [src, setSrc] = useState(null);
   const [err, setErr] = useState('');
   const [mime, setMime] = useState(item.mime_type || '');
+  useWakeLock(item.kind === 'video' || item.kind === 'audio');
 
   useEffect(() => {
     if (item.kind === 'link') { setSrc(item.url); return undefined; }
@@ -434,20 +572,13 @@ function MediaModal({ item, onClose }) {
         </div>
         {err ? <Alert tone="error">{err}</Alert> : null}
         {!src && !err ? <div className="center muted">جار تحميل الملف…</div> : null}
-        {src && item.kind === 'image' ? <img src={src} alt={item.title} draggable="false" onContextMenu={(e) => e.preventDefault()} style={{ WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' }} /> : null}
+        {src && item.kind === 'image' ? <ZoomableImage src={src} alt={item.title} /> : null}
         {src && item.kind === 'video' ? <video src={src} controls playsInline controlsList="nodownload noplaybackrate" disablePictureInPicture onContextMenu={(e) => e.preventDefault()} /> : null}
         {src && item.kind === 'audio' ? (
           <div>
             <div className="type-ico audio" style={{ width: 64, height: 64, margin: '0 auto 12px' }}><I.audio size={30} /></div>
             <audio src={src} controls preload="metadata" controlsList="nodownload" onContextMenu={(e) => e.preventDefault()} />
             <div className="sheet-note">تسجيل صوتي · {bytes(item.size_bytes)}</div>
-          </div>
-        ) : null}
-        {src && item.kind === 'pdf' ? (
-          <div className="center">
-            <div className="type-ico pdf" style={{ width: 64, height: 64, margin: '0 auto 12px' }}><I.pdf size={30} /></div>
-            <p className="muted">الملف جاهز · {bytes(item.size_bytes)}</p>
-            <button className="btn" onClick={() => window.open(src, '_blank')}>افتح ملف PDF</button>
           </div>
         ) : null}
         {src && item.kind === 'link' ? (
@@ -990,10 +1121,6 @@ function AccountView({ me, onLogout, onLogoutAll, toast, onRefresh }) {
         <div className="divider" />
         <div className="kv"><span className="k">التطبيق على الشاشة</span><span className="v" style={{ fontWeight: 400 }}>
           <InstallInline />
-        </span></div>
-        <div className="divider" />
-        <div className="kv"><span className="k">تطبيق الأندرويد</span><span className="v" style={{ fontWeight: 400 }}>
-          <ApkLink />
         </span></div>
         <div className="divider" />
         <button className="btn ghost block mb8" onClick={onLogout}><I.logout size={17} /> تسجيل الخروج من الجهاز ده</button>
