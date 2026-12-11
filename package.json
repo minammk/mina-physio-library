@@ -11,7 +11,8 @@
     "test:api": "node scripts/api-test.mjs",
     "test:e2e": "node scripts/e2e.mjs",
     "test:auth": "node tests/auth-test.mjs",
-    "test:smoke": "bash tests/api-test.sh"
+    "test:smoke": "bash tests/api-test.sh",
+    "test:pwa": "node scripts/pwa-test.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",

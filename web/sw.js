@@ -1,6 +1,7 @@
 /* Minimal service worker: app shell cache + network-first for API. */
-const CACHE = 'pt-shell-v3';
-const SHELL = ['/', '/index.html', '/app.js', '/styles.css', '/manifest.webmanifest', '/icon-192.png'];
+const CACHE = 'pt-shell-v4';
+const SHELL = ['/', '/index.html', '/app.js', '/styles.css', '/manifest.webmanifest',
+  '/icon-192.png', '/icon-512.png', '/icon-maskable-192.png', '/icon-maskable-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

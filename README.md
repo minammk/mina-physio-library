@@ -47,6 +47,7 @@ npm run serve        # run the server without rebuilding the front end
 npm run seed:reset   # wipe data/ and re-seed
 npm run test:api     # 83 API assertions (needs the server running)
 npm run test:auth    # 35 checks for sign-in by email or mobile (needs the server running)
+npm run test:pwa     # 40 checks for installability, service worker and the install button
 npm run test:e2e     # headless Chrome walkthrough -> screenshots/
 npm run test:smoke   # small curl proof of the 403 gate
 ```
@@ -114,7 +115,21 @@ Pending/approved/rejected payments with the uploaded proof, members list with pa
 device they are on, activate/suspend (suspend revokes their sessions), content upload/delete, payment-method
 editor, live device list plus recently revoked sessions, and an audit trail table.
 
-### 5. PWA
+### 5. التثبيت كتطبيق / Install as an app (PWA)
+- **مانيفست** (`web/manifest.webmanifest`): الاسم، الاسم المختصر، `display: standalone` (يعني يفتح من غير شريط
+  المتصفح)، `theme_color` و`background_color` بلون الواجهة الغامق `#080f0f`، وأيقونات 192 و512 عادية
+  و192 و512 maskable (اللي أندرويد بيقصّها بشكل الجهاز).
+- **Service worker** (`web/sw.js`): بيخزّن قشرة التطبيق (الصفحة، الـJS، الـCSS، المانيفست، الأيقونات) فالتطبيق
+  بيفتح من غير نت، وطلبات `/api/` دايمًا من الشبكة (مفيش بيانات عضو قديمة بتتخزن).
+- **زرار «ثبّت التطبيق»** جوه التطبيق: على أندرويد/كروم بيستخدم `beforeinstallprompt` ويفتح نافذة التثبيت
+  بتاعة المتصفح. على سفاري (آيفون) الزر بيعرض خطوات عربية: المشاركة ← «إضافة إلى الشاشة الرئيسية» ← «إضافة».
+  البانر بيظهر مرة وله زر إغلاق (بيتخزن في المتصفح)، و«حسابي» فيه مدخل دائم للتثبيت.
+- **الآيفون**: `apple-touch-icon` 180 و512، `apple-mobile-web-app-capable`، شريط حالة `black-translucent`،
+  وصور إقلاع غامقة بقياسات الآيفون الشائعة (`splash-*.png`) عشان مفيش وميض أبيض عند الفتح،
+  و`safe-area-inset` على الشريط العلوي والشريط السفلي والمحتوى عشان مفيش حاجة تحت النوتش أو شريط الهوم.
+- الفحص: `npm run test:pwa` — 40 فحص (مانيفست، مقاسات الأيقونات من البايتات، service worker،
+  ظهور زرار التثبيت ونداء `prompt()`، الإغلاق الدائم، خطوات سفاري على UA آيفون، وفتح التطبيق بدون نت).
+
 `manifest.webmanifest` (Arabic, RTL, standalone, maskable icons) + service worker caching the app shell, so
 "Add to Home Screen" gives an app icon on Android and iPhone. Code is a normal React SPA + REST API, so it can
 be wrapped later with Capacitor/TWA without touching the server.
@@ -137,11 +152,13 @@ server/
 web/
   app.jsx           React app (auth, library, payment, account, admin panel)
   styles.css        RTL design system
-  manifest.webmanifest, sw.js, icons
+  manifest.webmanifest, sw.js, icons, apple-touch-icon, splash-*.png
 scripts/
   e2e.mjs           headless-Chrome walkthrough that produces screenshots/
   api-test.mjs      83 API assertions
   watermark-proof.cjs  renders the watermark cases as images
+  pwa-test.mjs      40 installability checks (manifest, icons, SW, install prompt, iOS steps)
+  gen-ios-assets.mjs  regenerates the iOS icon and launch images
 tests/api-test.sh   curl proof of the 403 gate
 tests/auth-test.mjs 35 checks for sign-in by email or mobile
 seed-assets/        sample PDF, image, video, audio

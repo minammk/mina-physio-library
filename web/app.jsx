@@ -200,6 +200,87 @@ function AuthScreen({ onDone }) {
   );
 }
 
+/* ============================== install (PWA) ============================== */
+/* Android/desktop Chrome fire beforeinstallprompt and we keep it until the member taps
+   "ثبّت التطبيق". iOS Safari never fires it, so there the same button opens the short
+   Arabic steps for Share -> Add to Home Screen. */
+function useInstallPrompt() {
+  const [prompt, setPrompt] = useState(null);
+  const [installed, setInstalled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+    return !!standalone || window.navigator.standalone === true;
+  });
+  const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent || '');
+  useEffect(() => {
+    const onPrompt = (e) => { e.preventDefault(); setPrompt(e); };
+    const onInstalled = () => { setInstalled(true); setPrompt(null); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+  const install = async () => {
+    if (!prompt) return null;
+    prompt.prompt();
+    const choice = await (prompt.userChoice || Promise.resolve(null)).catch(() => null);
+    if (choice && choice.outcome === 'accepted') { setInstalled(true); setPrompt(null); }
+    return choice;
+  };
+  return { prompt, installed, isIOS, install };
+}
+
+function InstallCard({ dismissible, onDismiss }) {
+  const { prompt, installed, isIOS, install } = useInstallPrompt();
+  const [steps, setSteps] = useState(false);
+  if (installed) return null;
+  const canPrompt = !!prompt;
+  if (!canPrompt && !isIOS && dismissible) return null;
+
+  return (
+    <div className="card install-card" data-testid="install-card">
+      <div className="card-head">
+        <div className="card-title">ثبّت التطبيق على شاشة الموبايل</div>
+        {dismissible ? (
+          <button type="button" className="icon-btn close-btn" data-testid="install-dismiss" aria-label="إغلاق"
+            onClick={() => { try { localStorage.setItem('pt_install_dismissed', '1'); } catch { /* ignore */ } if (onDismiss) onDismiss(); }}>✕</button>
+        ) : null}
+      </div>
+      <p className="muted tiny mb8">يفتح ملء الشاشة من غير شريط المتصفح، وبيقعد على الشاشة زي أي تطبيق تاني.</p>
+
+      {canPrompt ? (
+        <button className="btn block" data-testid="install-btn" onClick={install}>ثبّت التطبيق</button>
+      ) : isIOS ? (
+        <>
+          <button className="btn block" data-testid="install-btn" onClick={() => setSteps(true)}>إزاي أثبّته؟</button>
+          {steps ? (
+            <ol className="install-steps" data-testid="install-ios-hint">
+              <li>افتح الموقع من سفاري.</li>
+              <li>اضغط زر المشاركة تحت (المربع اللي فيه سهم لفوق).</li>
+              <li>اختار «إضافة إلى الشاشة الرئيسية».</li>
+              <li>اضغط «إضافة» فوق على الشمال.</li>
+            </ol>
+          ) : null}
+        </>
+      ) : (
+        <p className="hint" data-testid="install-manual">
+          افتح الموقع من كروم على الأندرويد، وبعدين من القائمة (⋮) اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».
+        </p>
+      )}
+    </div>
+  );
+}
+
+function InstallBanner() {
+  const [hidden, setHidden] = useState(() => {
+    try { return localStorage.getItem('pt_install_dismissed') === '1'; } catch { return false; }
+  });
+  if (hidden) return null;
+  return <InstallCard dismissible onDismiss={() => setHidden(true)} />;
+}
+
 /* ============================== media ============================== */
 /* Multi-image viewer: pages are fetched one by one with the member's token into blob URLs,
    so there is no stable direct link in the page. Pinch to zoom, drag to pan. */
@@ -815,6 +896,30 @@ function PhoneEditor({ value, onSave, testid }) {
   );
 }
 
+/* a small always-available entry point on the account screen, for when the banner was dismissed */
+function InstallInline() {
+  const { prompt, installed, isIOS, install } = useInstallPrompt();
+  const [steps, setSteps] = useState(false);
+  if (installed) return <Badge tone="green">مثبّت</Badge>;
+  if (prompt) return <button className="btn ghost" style={{ padding: '6px 12px' }} data-testid="install-inline" onClick={install}>ثبّت التطبيق</button>;
+  if (isIOS) {
+    return (
+      <span>
+        <button className="btn ghost" style={{ padding: '6px 12px' }} data-testid="install-inline" onClick={() => setSteps(!steps)}>إزاي أثبّته؟</button>
+        {steps ? (
+          <ol className="install-steps" data-testid="install-ios-hint">
+            <li>افتح الموقع من سفاري.</li>
+            <li>اضغط زر المشاركة تحت (المربع اللي فيه سهم لفوق).</li>
+            <li>اختار «إضافة إلى الشاشة الرئيسية».</li>
+            <li>اضغط «إضافة» فوق على الشمال.</li>
+          </ol>
+        ) : null}
+      </span>
+    );
+  }
+  return <span className="tiny muted" data-testid="install-manual">من كروم على الأندرويد: القائمة (⋮) ← «تثبيت التطبيق»</span>;
+}
+
 /* ============================== member: account ============================== */
 function AccountView({ me, onLogout, onLogoutAll, toast, onRefresh }) {
   const s = me.session;
@@ -865,6 +970,10 @@ function AccountView({ me, onLogout, onLogoutAll, toast, onRefresh }) {
         </span></div>
         <p className="hint">الرقم بيظهر على العلامة المائية للملفات، وتقدر تدخل بيه بدل البريد.</p>
         <div className="kv"><span className="k">حالة الاشتراك</span><span className="v"><Badge tone={PAY_STATUS[me.user.payment_status].cls}>{PAY_STATUS[me.user.payment_status].label}</Badge></span></div>
+        <div className="divider" />
+        <div className="kv"><span className="k">التطبيق على الشاشة</span><span className="v" style={{ fontWeight: 400 }}>
+          <InstallInline />
+        </span></div>
         <div className="divider" />
         <button className="btn ghost block mb8" onClick={onLogout}><I.logout size={17} /> تسجيل الخروج من الجهاز ده</button>
         <button className="btn danger block" onClick={onLogoutAll}>خروج من كل الأجهزة</button>
@@ -1575,6 +1684,7 @@ function Shell({ me, onRefresh, onLogout, onLogoutAll, toast }) {
         </div>
       </header>
       <main className="main">
+        {!isAdmin ? <InstallBanner /> : null}
         {isAdmin && tab === 'payments' ? <AdminPayments toast={toast} onChanged={onRefresh} /> : null}
         {isAdmin && tab === 'members' ? <AdminMembers toast={toast} /> : null}
         {isAdmin && tab === 'content' ? <AdminContent toast={toast} /> : null}

@@ -365,3 +365,16 @@ body.theme-dark .close-btn{background:rgba(255,255,255,.08); border:1px solid rg
 .page-viewer{display:flex; align-items:center; justify-content:center; min-height:0}
 .page-viewer img{max-height:100%; max-width:100%; object-fit:contain}
 .list-head{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap}
+/* install card */
+.install-card{border:1px solid rgba(46,230,197,.28); background:linear-gradient(160deg,rgba(46,230,197,.10),rgba(255,255,255,.03))}
+.install-card .card-title{font-size:14.5px}
+.install-steps{margin:10px 0 0; padding-inline-start:18px; font-size:12.5px; color:var(--muted); line-height:1.9}
+.install-steps li{margin-bottom:2px}
+body.theme-dark .install-card{border-color:rgba(46,230,197,.32); background:linear-gradient(160deg,rgba(46,230,197,.10),rgba(255,255,255,.02))}
+/* ---------- iPhone: keep content clear of the notch and the home bar ---------- */
+.topbar{padding-top:calc(14px + env(safe-area-inset-top)); padding-inline:max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right))}
+.main{padding-inline:max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right))}
+.auth-wrap{padding-top:calc(24px + env(safe-area-inset-top)); padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.modal-card{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+@supports (padding: max(0px)) { body { min-height: 100dvh } }
