@@ -1,0 +1,30 @@
+{
+  "name": "mina-physio-library",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Membership content library PWA for a physical-therapy practice (Arabic RTL)",
+  "scripts": {
+    "build": "esbuild web/app.jsx --bundle --minify --loader:.jsx=jsx --target=es2019 --outfile=web/dist/app.js && node scripts/copy-static.mjs",
+    "start": "npm run build && node server/index.js",
+    "serve": "node server/index.js",
+    "seed:reset": "node scripts/reset-db.mjs",
+    "test:api": "bash tests/api-test.sh",
+    "test:e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "express": "^4.21.2",
+    "multer": "^2.0.2",
+    "pdf-lib": "^1.17.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.11",
+    "puppeteer-core": "^24.31.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

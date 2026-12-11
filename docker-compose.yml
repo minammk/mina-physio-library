@@ -1,0 +1,18 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      SESSION_SECRET: "${SESSION_SECRET:-change-me-to-a-long-random-string}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@mina-physio.local}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-Admin@12345}"
+      ADMIN_NAME: "${ADMIN_NAME:-مينا مجدي}"
+      DATA_DIR: "/app/data"
+    volumes:
+      - app-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  app-data:
